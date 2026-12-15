@@ -1,0 +1,43 @@
+# CurrentIQ | MISO FTR Trading
+
+**Systematic electricity-market trading research for capital and execution partners.**
+
+[Investor brief (PDF)](data/docs/currentiq-miso-ftr-investor-brief.pdf) · [Investor overview](data/docs/miso-ftr-investor-overview.md)
+
+## Performance
+
+January 2023 – September 2026 · 45 delivery months · Simulated results in USD
+
+| Net P&L | Annualized Sharpe | Maximum daily drawdown |
+|---:|---:|---:|
+| **$3,199,701** | **2.805** | **-$195,265** |
+
+## Cumulative P&L and drawdown
+
+![Daily cumulative P&L and drawdown](data/docs/assets/performance.svg)
+
+## Annual results
+
+| Period | Net P&L | Sharpe | Maximum daily drawdown |
+|---|---:|---:|---:|
+| 2023 | $989,008 | 3.030 | -$72,878 |
+| 2024 | $516,830 | 1.825 | -$195,265 |
+| 2025 | $606,902 | 2.664 | -$144,307 |
+| 2026 to Sep | $1,086,961 | 4.124 | -$113,707 |
+| Total | $3,199,701 | 2.805 | -$195,265 |
+
+## Risk
+
+The worst day was January 25, 2026 (-$62,871). The weakest month was April 2024 (-$150,984). [Annual risk breakdown](data/risk/stress.csv)
+
+P&L includes modeled fees and settlement adjustments. Financing, price impact and overhead are excluded.
+
+## Coverage and assumptions
+
+Through September 2026 these are retrospective simulations. Historical eligibility and fills are estimates. The simulation uses published purchase prices and limits quantities using a reconstruction of other bids. A real account could have received different awards and prices. The strategy was developed using this history.
+
+Daily net includes hourly congestion payments, funding adjustments, modeled fees and a daily share of each purchase or credit. The opening month includes earlier purchases. January 2024 includes only positions bought in the prompt auction. The earlier simulation ended at December 2023 and omitted purchases for the following month. March 2026 includes only positions bought in the previous auction. Bids without a published price receive no award. Some settlement factors are estimates, and 2026 figures remain provisional. Row hashes check integrity. They cannot establish when a historical choice was made.
+
+## Data
+
+[Daily](data/core/daily.csv) · [Weekly](data/core/weekly.csv) · [Monthly](data/core/monthly.csv) · [Summary](data/core/summary.csv)
