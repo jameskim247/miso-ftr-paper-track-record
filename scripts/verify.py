@@ -123,6 +123,35 @@ def graph(a,cv,dx=0,dy=0):
     for i,(d,*_) in enumerate(seq):
         if d.month==d.day==1 and i<len(seq)-115:text(x(i)-dx-9,226,str(d.year),8,False,slate)
     text(506,226,seq[-1][0].strftime('%b %Y'),8,False,slate)
+def autumn_report(ledger, prefix=''):
+    """Only complete ledger months can replace the dated estimates. Integer microdollars."""
+    import calendar
+    from decimal import Decimal
+    estimates = {10: 141981571972, 11: -396154179033}
+    fmt = lambda n: format(Decimal(n) / 1000000, '.6f')
+    money = lambda n: ('−' if n < 0 else '') + '$' + format(abs(Decimal(n)) / 1000000, ',.2f')
+    lines = ['delivery_month,status,estimate_as_of,original_estimate_usd,reconciled_simulation_usd,revision_usd']
+    table = ['| Delivery | Status | Original estimate | Reconciled P&L | Revision |',
+             '|---|---|---:|---:|---:|']
+    pending = False
+    for month, original in estimates.items():
+        key = date(2026, month, 1)
+        dates = [key.replace(day=i+1) for i in range(calendar.monthrange(2026, month)[1])]
+        daily = [ledger[d] for d in dates if d in ledger]
+        if daily and (len(daily) != len(dates) or pending):
+            raise ValueError('Incomplete or out-of-order autumn ledger')
+        pending = not daily
+        status = 'PROVISIONAL' if pending else 'RECONCILED'
+        amounts = [original, None, None] if pending else [original, sum(daily), sum(daily)-original]
+        lines.append(','.join([str(key)[:7], status, '2026-12-15'] + [fmt(x) if x is not None else '' for x in amounts]))
+        table.append('| ' + ' | '.join([key.strftime('%B %Y'), '**'+status+'**'] + [money(x) if x is not None else '—' for x in amounts]) + ' |')
+    title = 'Provisional estimates' if pending else 'Reconciled estimates'
+    note = ('These hypothetical estimates can change. Provisional months are excluded from the ledger, totals, Sharpe and drawdown. ' if pending else 'Both months are included in the ledger and performance figures. ')
+    note += 'Reconciled P&L is a simulation using published inputs. No live trades occurred.'
+    text = '## ' + title + ' · October–November 2026\n\n' + '\n'.join(table)
+    text += '\n\n' + note + '\n\nThe December 15 estimates used published auction prices and assumed full fills on qualifying bids. Reconciliation uses delayed bid and offer data, including carryover from October. [Monthly reconciliation CSV](' + prefix + 'data/core/provisional.csv)'
+    return ('\n'.join(lines)+'\n').encode(), text
+
 def build(a):
     if not a or min(a)!=date(2023,1,1) or list(a)!=sorted(a) or (max(a)+DAY).day!=1:raise ValueError('Invalid calendar')
     dates=[min(a)+i*DAY for i in range((max(a)-min(a)).days+1)]
@@ -171,12 +200,14 @@ def build(a):
         record='## Performance\n\n'+headline+'\n\n'+metrics+'\n\n## Cumulative P&L and drawdown\n\n![Daily cumulative P&L and drawdown]('+rel+GRAPH+')\n\n## Annual results\n\n'+annual_table
         foot='## Risk\n\n'+risk+' [Annual risk breakdown]('+rel+'data/risk/stress.csv)\n\n'+BASIS
         if missing:foot+=' Blank calendar months are excluded from performance calculations.'
-        foot+='\n\n## Coverage and assumptions\n\nThrough September 2026 these are retrospective simulations. Historical eligibility and fills are estimates. The simulation uses published purchase prices and limits quantities using a reconstruction of other bids. A real account could have received different awards and prices. The strategy was developed using this history.'
+        cutoff=next(d.strftime('%B %Y') for d in (date(2026,11,1),date(2026,10,1),date(2026,9,1)) if d in a)
+        foot+='\n\n## Coverage and assumptions\n\nThrough '+cutoff+' these are retrospective simulations. Historical eligibility and fills are estimates. The simulation uses published purchase prices and limits quantities using a reconstruction of other bids. A real account could have received different awards and prices. The strategy was developed using this history.'
         foot+='\n\nDaily net includes hourly congestion payments, funding adjustments, modeled fees and a daily share of each purchase or credit. The opening month includes earlier purchases. January 2024 includes only positions bought in the prompt auction. The earlier simulation ended at December 2023 and omitted purchases for the following month. March 2026 includes only positions bought in the previous auction. Bids without a published price receive no award. Some settlement factors are estimates, and 2026 figures remain provisional. Row hashes check integrity. They cannot establish when a historical choice was made.'
         if not home:
             foot+='\n\n## How to read the figures\n\n'+terms+' '+definition+' The daily ledger groups '+NAME+' by delivery date. Weekly and monthly results sum those same daily amounts. Reported periods include scheduled idle days.'
         data=' · '.join('['+k.title()+']('+rel+'data/core/'+k+'.csv)' for k in ['daily','weekly','monthly','summary'])
-        files[page]=(heading+record+'\n\n'+foot+'\n\n## Data\n\n'+data+'\n').encode()
+        files['data/core/provisional.csv'], notice = autumn_report(a, rel)
+        files[page]=(heading+notice+'\n\n'+record+'\n\n'+foot+'\n\n## Data\n\n'+data+'\n').encode()
     cv=Canvas();t=cv.text
     t(40,39,'CurrentIQ',14,True,teal);t(442,39,'INVESTOR BRIEF    /    USD',9,True,slate);cv.rule(40,54,572,54)
     t(40,91,MARKET+' '+PRODUCT+' Trading',26,True);t(40,113,headline,10,False,slate)
@@ -213,7 +244,8 @@ def verify(root=ROOT):
     for key,value in build(a).items():
         if (root/key).read_bytes()!=value:raise ValueError('Inconsistent output '+key)
     receipts=list((root/'proof/receipts').glob('*.tsr'))
-    if max(a)>date(2026,9,30) and not receipts:raise ValueError('Missing signed receipt')
+    if date(2026,11,1) in a and date(2026,10,1) not in a:raise ValueError('Missing historical month')
+    if max(a)>date(2026,11,30) and not receipts:raise ValueError('Missing signed receipt')
     for f in receipts:
         if not re.fullmatch('[a-f0-9]{64}',f.stem):raise ValueError('Unexpected receipt')
         git=Path('C:/Program Files/Git')

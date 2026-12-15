@@ -4,6 +4,17 @@
 
 [Investor brief (PDF)](../../data/docs/currentiq-miso-ftr-investor-brief.pdf) · [Record](../../README.md)
 
+## Provisional estimates · October–November 2026
+
+| Delivery | Status | Original estimate | Reconciled P&L | Revision |
+|---|---|---:|---:|---:|
+| October 2026 | **PROVISIONAL** | $141,981.57 | — | — |
+| November 2026 | **PROVISIONAL** | −$396,154.18 | — | — |
+
+These hypothetical estimates can change. Provisional months are excluded from the ledger, totals, Sharpe and drawdown. Reconciled P&L is a simulation using published inputs. No live trades occurred.
+
+The December 15 estimates used published auction prices and assumed full fills on qualifying bids. Reconciliation uses delayed bid and offer data, including carryover from October. [Monthly reconciliation CSV](../../data/core/provisional.csv)
+
 ## Performance
 
 January 2023 – September 2026 · 45 delivery months · Simulated results in USD
