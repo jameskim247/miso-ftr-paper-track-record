@@ -94,10 +94,12 @@ class Canvas:
             offsets.append(len(pdf));pdf+=b'%d 0 obj\n'%i+obj+b'\nendobj\n'
         start=len(pdf)
         return pdf+b'xref\n0 7\n0000000000 65535 f \n'+b''.join(b'%010d 00000 n \n'%k for k in offsets)+b'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n'%start
-def graph(a,cv,dx=0,dy=0):
+def graph(a,cv,dx=0,dy=0,pending=()):
     seq=list(trail(a))
     def x(i):return dx+63+481*i/(len(seq)-1)
     def text(u,v,*args):cv.text(dx+u,dy+v,*args)
+    if pending:
+        text(272,20,pending_label(pending),9,True,'995000')
     for k,top,height,color,title in [(2,32,91,teal,'Cumulative P&L'),(3,156,54,red,'Drawdown')]:
         text(13,top-12,title,10,True)
         v=[r[k]/1e6 for r in seq]
@@ -115,6 +117,9 @@ def graph(a,cv,dx=0,dy=0):
             label='$0' if not num0 else ('$%.0fM'%(num0/1e6) if k==2 else '-$%gK'%(-num0/1000))
             cv.text(dx+16,y(num0)+3,label,8,False,slate)
             cv.rule(x(0),y(num0),x(len(v)-1),y(num0))
+        if pending:
+            split=next(i for i,row in enumerate(seq) if str(row[0])[:7] in pending)
+            cv.rule(x(split),dy+top,x(split),dy+top+height,'995000',1)
         mark=0
         for i in range(1,len(seq)+1):
             if i==len(seq) or seq[i][0]-seq[i-1][0]!=DAY:
@@ -123,6 +128,52 @@ def graph(a,cv,dx=0,dy=0):
     for i,(d,*_) in enumerate(seq):
         if d.month==d.day==1 and i<len(seq)-115:text(x(i)-dx-9,226,str(d.year),8,False,slate)
     text(506,226,seq[-1][0].strftime('%b %Y'),8,False,slate)
+AUTUMN = ('2026-10','2026-11')
+ESTIMATE_HASHES = {'2026-10': '9fdb028a2b705ee1e4ec21d00efa3f1080c5f086a9225275ed49f869765595bf', '2026-11': 'd28fab577b6dc45a45953576046700c5d3c115f298d53d26d54fcfb2631b85e5'}
+
+def pending_months(root):
+    with (root/'data/core/provisional.csv').open() as stream:
+        rows = list(csv.DictReader(stream))
+    if [x['delivery_month'] for x in rows] != list(AUTUMN):
+        raise ValueError('Invalid reconciliation periods')
+    return tuple(x['delivery_month'] for x in rows if x['status']=='PROVISIONAL')
+
+def confirmed(ledger, pending):
+    import hashlib
+    if tuple(pending) not in (AUTUMN, AUTUMN[1:], ()):
+        raise ValueError('Unexpected provisional sequence')
+    for key in AUTUMN:
+        daily = {str(d):v for d,v in ledger.items() if str(d)[:7]==key}
+        if len(daily)!=(31 if key=='2026-10' else 30):
+            raise ValueError('Missing autumn days')
+        if key in pending and hashlib.sha256(json.dumps(daily,sort_keys=True).encode()).hexdigest()!=ESTIMATE_HASHES[key]:
+            raise ValueError('Provisional daily values changed')
+    return {d:v for d,v in ledger.items() if str(d)[:7] not in pending}
+
+def label_csv(raw, pending):
+    import io,hashlib
+    reader=csv.DictReader(io.StringIO(raw.decode()))
+    out=io.StringIO()
+    fields=[k for k in reader.fieldnames if k not in ('status','proof_id')]
+    w=csv.writer(out,lineterminator='\n')
+    w.writerow(fields+['status','proof_id'])
+    for row in reader:
+        record={k:row[k] for k in fields}
+        start=row.get('date',row.get('period_start',row.get('year','')+'-01'))[:7]
+        end=row.get('date',row.get('period_end',row.get('year','')+'-12'))[:7]
+        status='SIMULATED'
+        if any(start<=m<=end for m in pending):
+            status='PROVISIONAL' if start==end else 'INCLUDES_PROVISIONAL'
+        elif start==end and start in AUTUMN:
+            status='RECONCILED'
+        record['status']=status
+        proof=hashlib.sha256(json.dumps(record,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        w.writerow([*record.values(),proof])
+    return out.getvalue().encode()
+
+def pending_label(pending):
+    return ('PROVISIONAL  /  '+('Oct and Nov 2026' if len(pending)==2 else 'Nov 2026')+' included in results') if pending else ''
+
 def autumn_report(ledger, prefix=''):
     """Only complete ledger months can replace the dated estimates. Integer microdollars."""
     import calendar
@@ -146,13 +197,14 @@ def autumn_report(ledger, prefix=''):
         lines.append(','.join([str(key)[:7], status, '2026-12-15'] + [fmt(x) if x is not None else '' for x in amounts]))
         table.append('| ' + ' | '.join([key.strftime('%B %Y'), '**'+status+'**'] + [money(x) if x is not None else '—' for x in amounts]) + ' |')
     title = 'Provisional estimates' if pending else 'Reconciled estimates'
-    note = ('These hypothetical estimates can change. Provisional months are excluded from the ledger, totals, Sharpe and drawdown. ' if pending else 'Both months are included in the ledger and performance figures. ')
+    note = ('These hypothetical estimates can change. The ledger, total P&L, Sharpe and drawdown include provisional months. ' if pending else 'Both months are included in the ledger and performance figures. ')
     note += 'Reconciled P&L is a simulation using published inputs. No live trades occurred.'
     text = '## ' + title + ' · October–November 2026\n\n' + '\n'.join(table)
     text += '\n\n' + note + '\n\nThe December 15 estimates used published auction prices and assumed full fills on qualifying bids. Reconciliation uses delayed bid and offer data, including carryover from October. [Monthly reconciliation CSV](' + prefix + 'data/core/provisional.csv)'
     return ('\n'.join(lines)+'\n').encode(), text
 
-def build(a):
+def build(a, pending):
+    settled=confirmed(a,pending)
     if not a or min(a)!=date(2023,1,1) or list(a)!=sorted(a) or (max(a)+DAY).day!=1:raise ValueError('Invalid calendar')
     dates=[min(a)+i*DAY for i in range((max(a)-min(a)).days+1)]
     missing=set(dates)-set(a)
@@ -179,7 +231,9 @@ def build(a):
                 avail={d:a[d] for d in g if d in a}
                 rows.append(roll(avail) if avail else dict(period_start=str(min(g)),period_end=str(max(g)),pnl='',max_pnl_drawdown=''))
             files['data/core/'+level+'.csv']=table(rows)
-    chart=Canvas();graph(a,chart);files[GRAPH]=chart.svg()
+    for name in list(files):
+        files[name]=label_csv(files[name],pending)
+    chart=Canvas();graph(a,chart,pending=pending);files[GRAPH]=chart.svg()
     total,sr,dd=stats(a);end=max(a);period='January 2023 – '+end.strftime('%B %Y')
     high=min(a,key=a.get);bad=min(months,key=lambda v:sum(v.values()))
     yearrows=[(str(min(g).year)+((' to '+end.strftime('%b')) if max(g)==end and end.month<12 else ''),*stats(g)) for g in years]
@@ -202,18 +256,19 @@ def build(a):
         if missing:foot+=' Blank calendar months are excluded from performance calculations.'
         cutoff=next(d.strftime('%B %Y') for d in (date(2026,11,1),date(2026,10,1),date(2026,9,1)) if d in a)
         foot+='\n\n## Coverage and assumptions\n\nThrough '+cutoff+' these are retrospective simulations. Historical eligibility and fills are estimates. The simulation uses published purchase prices and limits quantities using a reconstruction of other bids. A real account could have received different awards and prices. The strategy was developed using this history.'
-        foot+='\n\nDaily net includes hourly congestion payments, funding adjustments, modeled fees and a daily share of each purchase or credit. The opening month includes earlier purchases. January 2024 includes only positions bought in the prompt auction. The earlier simulation ended at December 2023 and omitted purchases for the following month. March 2026 includes only positions bought in the previous auction. Bids without a published price receive no award. Some settlement factors are estimates, and 2026 figures remain provisional. Row hashes check integrity. They cannot establish when a historical choice was made.'
+        foot+='\n\nDaily net includes hourly congestion payments, funding adjustments, modeled fees and a daily share of each purchase or credit. The opening month includes earlier purchases. January 2024 includes only positions bought in the prompt auction. The earlier simulation ended at December 2023 and omitted purchases for the following month. March 2026 includes only positions bought in the previous auction. Bids without a published price receive no award. Some settlement factors are estimates. The reconciliation table identifies pending auction inputs. Row hashes check integrity. They cannot establish when a historical choice was made.'
         if not home:
             foot+='\n\n## How to read the figures\n\n'+terms+' '+definition+' The daily ledger groups '+NAME+' by delivery date. Weekly and monthly results sum those same daily amounts. Reported periods include scheduled idle days.'
         data=' · '.join('['+k.title()+']('+rel+'data/core/'+k+'.csv)' for k in ['daily','weekly','monthly','summary'])
-        files['data/core/provisional.csv'], notice = autumn_report(a, rel)
+        files['data/core/provisional.csv'], notice = autumn_report(settled, rel)
         files[page]=(heading+notice+'\n\n'+record+'\n\n'+foot+'\n\n## Data\n\n'+data+'\n').encode()
     cv=Canvas();t=cv.text
     t(40,39,'CurrentIQ',14,True,teal);t(442,39,'INVESTOR BRIEF    /    USD',9,True,slate);cv.rule(40,54,572,54)
     t(40,91,MARKET+' '+PRODUCT+' Trading',26,True);t(40,113,headline,10,False,slate)
+    if pending:t(40,128,pending_label(pending),9,True,red)
     for u,k,v in [(40,'NET P&L',usd(total)),(237,'ANNUALIZED SHARPE',format(sr,'.3f')),(410,'MAXIMUM DAILY DRAWDOWN',usd(dd))]:
         t(u,146,k,8,True,slate);t(u,173,v,19,True,teal if u<410 else red)
-    cv.rule(40,191,572,191);graph(a,cv,26,197)
+    cv.rule(40,191,572,191);graph(a,cv,26,197,pending)
     t(40,454,'Annual results' if len(yearrows)<=6 else 'Latest five years and full record',14,True)
     def row(y,fields,b=False,col=navy):
         for x,v in zip([40,191,339,444],fields):t(x,y,v,10,b,col)
@@ -226,14 +281,14 @@ def build(a):
     t(40,670,BASIS,9,False,slate)
     t(40,688,'Sharpe is mean monthly net P&L divided by its sample standard deviation, annualized using the square root of 12.',9,False,slate)
     t(40,704,'Drawdown uses daily cumulative P&L. Annual rows reset each January. Actual results can differ from the simulation.',9,False,slate)
-    t(40,720,'Estimated fills and eligibility. Jan 2024 is prompt only. Mar 2026 is carry only. 2026 settlements are provisional.',9,False,slate)
+    t(40,720,'Estimated fills and eligibility. Jan 2024 is prompt only. Mar 2026 is carry only. Settlement factors are modeled.',9,False,slate)
     cv.rule(40,736,572,736);t(40,755,'CurrentIQ     /     '+MARKET+' '+PRODUCT+'     /     '+NAME,9,True,teal)
     files[BRIEF]=cv.page()
     files['proof/records.sha256']=''.join(f'{digest(b)}  {k}\n' for k,b in sorted(files.items())).encode()
     return files
-def write(root,a):
+def write(root,a,pending):
     changed=[]
-    for key,value in build(a).items():
+    for key,value in build(a,pending).items():
         path=root/key
         if not path.exists() or path.read_bytes()!=value:
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -241,7 +296,8 @@ def write(root,a):
     return changed
 def verify(root=ROOT):
     a=sources(root)
-    for key,value in build(a).items():
+    pending=pending_months(root)
+    for key,value in build(a,pending).items():
         if (root/key).read_bytes()!=value:raise ValueError('Inconsistent output '+key)
     receipts=list((root/'proof/receipts').glob('*.tsr'))
     if date(2026,11,1) in a and date(2026,10,1) not in a:raise ValueError('Missing historical month')
