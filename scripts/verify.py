@@ -328,7 +328,9 @@ def rights_brief(daily,summary,title,warn,notes,footer,study):
  import csv,datetime as dt,calendar
  from decimal import Decimal as D
  def read(b):return list(csv.DictReader(b.decode().splitlines()))
- days=read(daily);years=read(summary);total=years.pop()
+ # Empty dates are coverage gaps. Keep the gap in CSVs and charts, exclude it from the sample.
+ days=[r for r in read(daily) if r['pnl']!='']
+ years=read(summary);total=years.pop()
  assert total['year']=='Total'
  points=[(r['date'],float(r['cumulative_pnl']),float(r['pnl_drawdown'])) for r in days]
  start,end=[dt.date.fromisoformat(r['date']) for r in (days[0],days[-1])]
