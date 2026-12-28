@@ -1,85 +1,156 @@
-"""Recalculate the current simulation from the delivery ledger. Python 3.10+."""
-import csv,datetime as dt,hashlib,json,math,statistics
+"""Check the public delivery ledger and the files it summarizes. Python 3.10 or later."""
+import csv
+import datetime as dt
+from decimal import Decimal
+import hashlib
+import json
+import math
 from pathlib import Path
+import re
+import statistics
 
-def check(ok,msg):
-    if not ok:raise ValueError(msg)
+PRODUCT = "MISO FTR"
+CONTENT = "b46cf16a81221088a4a68fcea5c5e3eb07c6c94809fe70807ebf81486354ba09"
+PROVISIONAL = ('2026-11',)
+PAPER_MONTHS = ()
 
-def close(x,y):
-    check(math.isclose(float(x),float(y),rel_tol=1e-9,abs_tol=0.0001),'amount mismatch')
 
-def records(p):
-    with p.open(encoding='utf8',newline='') as f:return list(csv.DictReader(f))
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
 
-def dd(values):
-    z=h=d=0
-    for x in values:
-        z+=x
-        h=max(h,z)
-        d=min(d,z-h)
-    return d
 
-def sr(values):
-    return statistics.mean(values)*math.sqrt(12)/statistics.stdev(values)
+def money(s):
+    v = Decimal(s)
+    require(v.is_finite(), "nonfinite value")
+    return v
 
-def verify(root):
-    spec=json.loads((root/'release.json').read_bytes())
-    files=spec['files']
-    check(spec['basis']=='historical_simulation' and spec['release']=='2026.12-r1','unexpected release')
-    for p,h in files.items():
-        path=root/p
-        check(path.resolve().is_relative_to(root) and not path.is_symlink(),'unexpected path')
-        check(hashlib.sha256(path.read_bytes()).hexdigest()==h,'checksum '+p)
-    paths={p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file() and '.git' not in p.parts and '__pycache__' not in p.parts}
-    check(paths==set(files)|{'release.json'},'unexpected release files')
-    folder=root/'data/strategies/core'
-    m=records(folder/'monthly.csv')
-    a=records(folder/'annual.csv')
-    cap=float(records(folder/'capital.csv')[0]['modeled_funding_usd'])
-    p,=records(folder/'performance.csv')
-    check(len(m)==spec['months']==int(p['months']),'coverage')
-    values=[]
-    start=dt.date.fromisoformat(p['start'])
-    pos=start
-    for r in m:
-        check(r['start']==pos.isoformat() and r['delivery_month']==str(pos)[:7],'month sequence')
-        pos=(pos+dt.timedelta(days=32)).replace(day=1)
-        check(r['end']==str(pos-dt.timedelta(days=1)),'end')
-        check(r['status']==('historical_simulation_provisional_funding' if r['delivery_month'] in spec['provisional_funding_months'] else 'historical_simulation'),'classification')
-        check(not r['proof_id'] and r['release']==spec['release'],'simulation proof')
-        values.append(float(r['net_pnl_usd']))
-        close(sum(values),r['cumulative_usd'])
-        close(sum(values)-max([0]+list(__import__('itertools').accumulate(values))),r['month_end_drawdown_usd'])
-    check(m[-1]['end']==p['end']==spec['end'],'period')
-    yr=statistics.mean(values)*12
-    close(yr,p['annualized_usd']);close(sum(values),p['total_usd'])
-    close(sr(values),p['annualized_sharpe']);close(dd(values),p['month_end_drawdown_usd'])
-    close(yr/cap,p['annual_roc'])
-    check(len(a)==4 and [r['year'] for r in a]==['2023','2024','2025','2026'],'years')
-    for r in a:
-        v=[x for x,q in zip(values,m) if q['start'][:4]==r['year']]
-        close(len(v),r['months']);close(sum(v),r['net_pnl_usd']);close(sr(v),r['annualized_sharpe'])
-        close(dd(v),r['month_end_drawdown_usd']);close(sum(v)/cap,r['period_roc'])
-    if spec['daily']:
-        days=records(folder/'daily.csv')
-        check(len(days)==(pos-start).days,'daily coverage')
-        months={};weeks={};z=h=0;v=[]
-        for i,r in enumerate(days):
-            day=start+dt.timedelta(days=i)
-            check(str(day)==r['date'] and not r['proof_id'],'daily sequence')
-            x=float(r['net_pnl_usd']);v.append(x)
-            z+=x;h=max(h,z)
-            close(z,r['cumulative_usd']);close(z-h,r['drawdown_usd'])
-            for d,key in ((months,str(day)[:7]),(weeks,day.isocalendar()[:2])):d[key]=d.get(key,0)+x
-        for x,y in zip(months.values(),values):close(x,y)
-        w=records(folder/'weekly.csv')
-        close(len(w),len(weeks))
-        for x,y in zip(weeks.values(),w):close(x,y['net_pnl_usd'])
-        close(dd(v),p['daily_drawdown_usd'])
-    else:check(not p['daily_drawdown_usd'] and not (folder/'daily.csv').exists(),'daily coverage')
-    check(records(root/'commitments.csv')==[],'unexpected forward evidence')
-    md=(root/'README.md').read_text(encoding='utf8')
-    for value in [f'${yr:,.0f}',f'{sr(values):.2f}',f'{yr/cap:.2%}']:check(value in md,'summary mismatch '+value)
-    print(spec['product'],len(values),'months verified',round(yr),round(sr(values),3),round(100*yr/cap,3))
 
-if __name__=='__main__':verify(Path(__file__).resolve().parents[1])
+def close(a, b):
+    require(math.isclose(float(a), float(b), abs_tol=0.0001, rel_tol=1e-10), "amount mismatch")
+
+
+def read(p):
+    with p.open(encoding="utf8", newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def drawdown(values):
+    high = total = low = Decimal(0)
+    for value in values:
+        total += value
+        high = max(high, total)
+        low = min(low, total - high)
+    return low
+
+
+def sharpe(values):
+    a = list(map(float, values))
+    sd = statistics.stdev(a) if len(a) > 1 else 0
+    return math.sqrt(12) * statistics.mean(a) / sd if sd else 0.0
+
+
+def check_tree(root):
+    files = {}
+    for path in root.rglob("*"):
+        key = path.relative_to(root)
+        if {".git", "__pycache__"}.intersection(key.parts):
+            continue
+        require(not path.is_symlink(), "unexpected link")
+        if path.is_file() and key.as_posix() != "scripts/verify.py":
+            files[key.as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+    content = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf8")
+    require(hashlib.sha256(content).hexdigest() == CONTENT, "file integrity check failed")
+
+
+def check_table(root):
+    folder = root / "data/strategies/core"
+    rows = read(folder / "monthly.csv")
+    years = read(folder / "annual.csv")
+    cap, = read(folder / "capital.csv")
+    perf, = read(folder / "performance.csv")
+    capital = money(cap["modeled_funding_usd"])
+    require(capital > 0 and perf["observations_per_year"] == "12", "basis")
+    require(len(rows) == int(perf["months"]), "month count")
+    require(list(rows[0]) == "delivery_month net_pnl_usd cumulative_usd month_end_drawdown_usd status start end decision_id".split(), "monthly fields")
+    start = position = dt.date.fromisoformat(perf["start"])
+    ids, amounts, groups, statuses = set(), {}, {}, {}
+    total = peak = Decimal(0)
+    for row in rows:
+        key = row["delivery_month"]
+        require(row["start"] == str(position) and position.day == 1 and key == str(position)[:7], "month sequence")
+        position = (position + dt.timedelta(days=32)).replace(day=1)
+        require(row["end"] == str(position - dt.timedelta(days=1)), "month end")
+        code = row["decision_id"]
+        require(re.fullmatch("[0-9a-f]{64}", code) and code not in ids, "decision reference")
+        ids.add(code)
+        expected = "paper" if key in PAPER_MONTHS else "historical_simulation"
+        if key in PROVISIONAL:
+            expected += "_provisional_funding"
+        require(row["status"] == expected, "classification")
+        statuses[key] = expected
+        amounts[key] = money(row["net_pnl_usd"])
+        total += amounts[key]
+        peak = max(peak, total)
+        close(total, row["cumulative_usd"])
+        close(total - peak, row["month_end_drawdown_usd"])
+        groups.setdefault(key[:4], []).append(row)
+    require(set(PROVISIONAL).union(PAPER_MONTHS) <= amounts.keys(), "coverage")
+    require(perf["start"] == cap["start"] and rows[-1]["end"] == perf["end"] == cap["end"], "dates")
+    annual = total * 12 / len(rows)
+    values = list(amounts.values())
+    close(total, perf["total_usd"])
+    close(annual, perf["annualized_usd"])
+    close(sharpe(values), perf["annualized_sharpe"])
+    close(drawdown(values), perf["month_end_drawdown_usd"])
+    close(drawdown(values) / capital, cap["month_end_drawdown_fraction"])
+    for record in (perf, cap):
+        close(annual / capital, record["annual_roc"])
+    require([r["year"] for r in years] == list(groups), "year sequence")
+    for row in years:
+        parts = groups[row["year"]]
+        vals = [amounts[r["delivery_month"]] for r in parts]
+        require(row["start"] == parts[0]["start"] and row["end"] == parts[-1]["end"], "year dates")
+        require(len(vals) == int(row["months"]), "year count")
+        close(sum(vals), row["net_pnl_usd"])
+        close(sharpe(vals), row["annualized_sharpe"])
+        close(drawdown(vals), row["month_end_drawdown_usd"])
+        close(sum(vals) / capital, row["period_roc"])
+    if perf["daily_drawdown_usd"]:
+        days = read(folder / "daily.csv")
+        require(len(days) == (position - start).days, "daily coverage")
+        by_month, by_week, history = {}, {}, []
+        total = peak = Decimal(0)
+        for i, row in enumerate(days):
+            d = start + dt.timedelta(days=i)
+            key = str(d)[:7]
+            require(row["date"] == str(d) and row["status"] == statuses[key], "daily coverage")
+            amount = money(row["net_pnl_usd"])
+            history.append(amount)
+            total += amount
+            peak = max(peak, total)
+            close(total, row["cumulative_usd"])
+            close(total - peak, row["drawdown_usd"])
+            by_month[key] = by_month.get(key, Decimal(0)) + amount
+            by_week.setdefault(d.isocalendar()[:2], []).append(row)
+        close(drawdown(history), perf["daily_drawdown_usd"])
+        for k, value in by_month.items():
+            close(amounts[k], value)
+        weeks = read(folder / "weekly.csv")
+        require(len(weeks) == len(by_week), "week count")
+        for week, parts in zip(weeks, by_week.values()):
+            require(week["start"] == parts[0]["date"] and week["end"] == parts[-1]["date"], "week dates")
+            require(int(week["days"]) == len(parts), "week length")
+            close(sum(money(t["net_pnl_usd"]) for t in parts), week["net_pnl_usd"])
+    else:
+        require(not any((folder / f).exists() for f in ("daily.csv", "weekly.csv")), "unexpected frequency")
+    text = (root / "README.md").read_text(encoding="utf8")
+    for value in (f"\u0024{annual:,.0f}", f"{sharpe(values):.2f}", f"{annual / capital:.2%}"):
+        require(value in text, "display mismatch")
+    return len(ids)
+
+
+if __name__ == "__main__":
+    folder = Path(__file__).resolve().parents[1]
+    check_tree(folder)
+    print(PRODUCT, check_table(folder), "delivery months verified")

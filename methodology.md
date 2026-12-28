@@ -1,25 +1,23 @@
-# MISO FTR | Historical methodology
+# MISO FTR · Methodology
 
-Version 2026.12-r1 covers 47 calendar months through 2026-11-30. This is a separate retrospective study. The release contains no prospective order receipts. File hashes check content only.
+The historical simulation covers 47 delivery months from January 2023 through November 2026.
 
-## Trading results
+## Auctions and settlement
 
-A model estimates awards and the resulting auction costs. It allows partial awards and changes to prices. These are estimates of execution. The model cannot prove simultaneous network feasibility. For each delivery we multiply awards by congestion settlement less modeled auction price, the recorded payout reduction and applicable per-unit fees. We subtract recorded bid charges including those on unfilled orders. No second impact charge is added. The charges follow the frozen ledger. Any later fee, funding or settlement revision needs a new reconciliation and release. No corporate overhead or return on idle cash is included.
+November 2026 includes a provisional funding deduction of $55,595. Some input reports were republished. The daily constraint report for June 10, 2026 and the cumulative file differ. Using the daily report can change simulated bids. The exact report available at each auction has not been established.
 
-Calendar months with no exposure remain in the sample. Annualized trading P&L is 12 times average monthly P&L. Sharpe uses monthly sample deviation, a zero trading hurdle and the square root of 12. Monthly drawdown measures the fall from the highest cumulative month-end close, starting at zero. Annual drawdowns reset in January. Partial-year returns are unannualized. Download amounts retain extra decimals to support aggregation.
+The model estimates partial awards and changes in clearing prices. Published prices alone do not determine available volume. For each delivery, the calculation multiplies modeled awards by the congestion settlement less auction costs, payout reductions and applicable per-unit fees. It deducts bid charges even on unfilled orders where applicable. The figures exclude corporate overhead and income on idle cash.
+
+## Performance measures
+
+Annualized trading P&L equals 12 times average monthly P&L. Sharpe divides that average by the sample standard deviation of monthly P&L and multiplies by the square root of 12. Months with no exposure count as zero. Drawdown measures the decline from the highest cumulative balance, starting at zero. Each annual row resets drawdown in January and reports the return earned over the months shown.
+
+Daily amounts allocate settlement by delivery day and accrue auction costs and charges by hours or days. The timing of cash payments can differ. The largest daily drawdown was -$438,941.
 
 ## Capital and stress
 
-Trading ROC divides annualized trading P&L by the study's fixed modeled funding requirement, including collateral and stress reserves. It is not an actual posted balance or a credit determination. The thinner-market stress in the study models tougher execution and reduced positive payouts. Its historical annualized P&L was approximately $590,000 at Sharpe 1.57. Stress is a sensitivity, not a bound on losses.
+Annual return on capital (ROC) divides annualized trading P&L by the unrounded modeled funding in [capital.csv](data/strategies/core/capital.csv). Actual credit requirements depend on the account.
 
-November 2026 includes a provisional funding deduction of $55,595. Historical settlement locations may differ from those known at bid time. A revision would affect the reported results.
+The modeled budget of $3,300,000 covers collateral and stress reserves. A thinner-market scenario assumes tougher execution and lower positive payouts. In that scenario, annualized P&L was about $590,000 and Sharpe was 1.57.
 
-Daily delivery accruals use time-specific congestion components. Auction prices and charges accrue by hours or days. Funding corrections reconcile to the monthly ledger. These dates do not represent cash receipts. Daily drawdown was -$438,941.
-
-## Record policy
-
-The historical ledger uses a fixed modeled funding requirement of **$3,300,000**. Return on capital uses the unrounded amount in [capital.csv](data/strategies/core/capital.csv). Strategy selection incorporated this history. Replaying settlements checks arithmetic and does not demonstrate profitability in live auctions.
-
-Only this version is eligible for future observations. A prospective result requires a timely commitment for the same decision rule, independently verified inputs, a matching order digest and a reconciled delivery ledger. A missed decision stays missing. Any revised settlement needs a dated correction. [Commitments](commitments.csv) has only its header until publishable evidence exists.
-
-[Data guide](data/README.md) · [All markets](https://github.com/jameskim247/currentiq-ftr-trading)
+[CSV guide](data/README.md) · [All markets](https://github.com/jameskim247/currentiq-ftr-trading)
