@@ -9,6 +9,10 @@ After modeled auction execution and settlement charges. We selected this strateg
 
 [One-page brief](investor-brief.pdf) · [Records and CSV guide](data/README.md) · [Methodology](methodology.md) · [All markets](https://github.com/jameskim247/currentiq-ftr-trading)
 
+**Record change · December 27, 2026.** This simulation replaces the [previous report](https://github.com/jameskim247/miso-ftr-paper-track-record/tree/f9d601f536ba17150e5a5d1293de2f2108ba5a69). Its results stand alone. Earlier figures and paper decisions are excluded.
+
+Results are sensitive to the execution assumption. Historical settlement mappings do not establish the eligibility of future auction locations.
+
 ## Results
 
 | Strategy | P&L / year | Sharpe | ROC | Max drawdown | Worst month | Positive months |
