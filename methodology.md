@@ -6,6 +6,8 @@ The historical simulation covers 47 delivery months from January 2023 through No
 
 November 2026 includes a provisional funding deduction of $55,595. Some input reports were republished. The daily constraint report for June 10, 2026 and the cumulative file differ. Using the daily report can change simulated bids. The exact report available at each auction has not been established.
 
+For auctions before 2026, the simulation uses archived starting orders whose original generation could not be fully reproduced.
+
 The model estimates partial awards and changes in clearing prices. Published prices alone do not determine available volume. For each delivery, the calculation multiplies modeled awards by the congestion settlement less auction costs, payout reductions and applicable per-unit fees. It deducts bid charges even on unfilled orders where applicable. The figures exclude corporate overhead and income on idle cash.
 
 ## Performance measures
